@@ -6,10 +6,14 @@
  * Google with a verified email, gets in. ProMic's database rules and functions/adminAccount.js
  * make the same check. admin/ is read at most once a minute, so changing it in the console takes
  * effect within a minute.
+ *
+ * And only in a tab opened from iYugam Admin (iyugam.com/admin.html → Products): every request
+ * must also carry a valid iYugam Admin pass for "exithreat" (adminPass.ts), or it is refused.
  */
 
 import { NextFunction, Request, Response } from 'express';
 import { promicAuth, promicDb } from './promicService';
+import { ADMIN_PASS_HEADER, verifyAdminPass } from './adminPass';
 
 export interface Admin {
   uid: string;
@@ -70,6 +74,14 @@ export function requireAdmin(req: AdminRequest, res: Response, next: NextFunctio
     .then((admin) => {
       if (!admin) {
         res.status(401).json({ error: 'Sign in with a ProMic admin account.' });
+        return;
+      }
+      // The admin, but not in a tab opened from iYugam Admin.
+      if (!verifyAdminPass(req.headers[ADMIN_PASS_HEADER] as string | undefined)) {
+        res.status(403).json({
+          error: 'admin_pass_required',
+          message: 'Open the ExiThreat admin from iYugam Admin (iyugam.com/admin.html → Products).',
+        });
         return;
       }
       req.admin = admin;

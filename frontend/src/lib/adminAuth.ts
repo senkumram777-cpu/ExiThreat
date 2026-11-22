@@ -8,6 +8,10 @@
  *
  * A local copy built with NEXT_PUBLIC_ADMIN_TEST=1 offers a test sign-in instead, which only
  * a local server started with ADMIN_TEST=1 accepts.
+ *
+ * Only in a tab opened from iYugam Admin (adminPass.ts): without a pass, signing in is refused.
+ * After signing in, the pass is handed to ProMic's claimAdminPass, which marks this sign-in until
+ * the pass ends; ProMic's admin functions (officer accounts) need that mark.
  */
 
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
@@ -22,6 +26,9 @@ import {
   type Auth,
 } from 'firebase/auth';
 import { firebaseConfig } from './firebaseConfig';
+import { adminPass, NEED_PASS } from './adminPass';
+
+const CLAIM_URL = 'https://asia-south1-promic-c5567.cloudfunctions.net/claimAdminPass';
 
 export const ADMIN_TEST = process.env.NEXT_PUBLIC_ADMIN_TEST === '1';
 const TEST_KEY = 'exithreat_admin_test';
@@ -52,6 +59,7 @@ export function onAdminChange(listener: (user: AdminUser | null) => void): () =>
 }
 
 export async function signInAdmin(): Promise<void> {
+  if (!adminPass()) throw new Error(NEED_PASS);
   if (ADMIN_TEST) {
     sessionStorage.setItem(TEST_KEY, '1');
     window.dispatchEvent(new Event('exithreat-admin'));
@@ -71,9 +79,26 @@ export async function signOutAdmin(): Promise<void> {
   await signOut(adminAuth());
 }
 
-/** The current ID token (renewed by Firebase when it is close to expiring), or null. */
+// The sign-in whose ID token already carries the mark (claimAdminPass), so it is asked once.
+let claimedFor: string | null = null;
+
+/** The current ID token (renewed by Firebase when it is close to expiring), or null. The first
+ *  call after signing in hands the iYugam Admin pass to ProMic and refreshes the token. */
 export async function adminToken(): Promise<string | null> {
   if (ADMIN_TEST) return sessionStorage.getItem(TEST_KEY) ? 'test-admin:local' : null;
   const user = adminAuth().currentUser;
-  return user ? user.getIdToken() : null;
+  if (!user) return null;
+  const pass = adminPass();
+  if (pass && claimedFor !== user.uid) {
+    const res = await fetch(CLAIM_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+      body: JSON.stringify({ pass }),
+    }).catch(() => null);
+    if (res?.ok) {
+      claimedFor = user.uid;
+      return user.getIdToken(true);
+    }
+  }
+  return user.getIdToken();
 }

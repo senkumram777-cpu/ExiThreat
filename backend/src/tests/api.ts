@@ -9,6 +9,7 @@
  * The schema is built with `prisma migrate deploy`, so this also proves the migrations.
  */
 
+import { generateKeyPairSync, sign } from 'crypto';
 import { spawn, spawnSync } from 'child_process';
 import path from 'path';
 import http from 'http';
@@ -18,6 +19,15 @@ import { PrismaClient } from '@prisma/client';
 import { openContact } from '../services/contactSeal';
 
 const ROOT = path.join(__dirname, '..', '..');
+
+const PASS_KEYS = generateKeyPairSync('ed25519');
+function adminPassFor(opts: { aud?: string; expiresIn?: number; key?: 'test' | 'other' } = {}): string {
+  const iat = Math.floor(Date.now() / 1000);
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const input = `${b64({ alg: 'EdDSA', typ: 'JWT', kid: '1' })}.${b64({ iss: 'https://iyugam.com/admin', aud: opts.aud ?? 'exithreat', sub: 'alice@example.com', iat, exp: iat + (opts.expiresIn ?? 3600) })}`;
+  const key = opts.key === 'other' ? generateKeyPairSync('ed25519').privateKey : PASS_KEYS.privateKey;
+  return `${input}.${sign(null, Buffer.from(input), key).toString('base64url')}`;
+}
 // Not 4190: fetch refuses a list of ports reserved for other protocols, and that is one.
 const PORT = 4180;
 const API = `http://localhost:${PORT}/api`;
@@ -53,6 +63,8 @@ const env = {
   LE_OFFICER_TEST: '1',
   // Admins are "test-admin:<name>" instead of a ProMic Firebase sign-in.
   ADMIN_TEST: '1',
+  // iYugam Admin passes are signed with a test key (adminPassFor below).
+  ADMIN_PASS_PUBLIC_KEY: PASS_KEYS.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
   // A stand-in for the AI redactor (fakeRedactor below).
   REDACTOR_URL: `http://localhost:${PORT + 1}`,
   REDACTOR_TIMEOUT_MS: '3000',
@@ -112,10 +124,20 @@ interface Reply {
   data: any;
 }
 
+// An admin's requests carry an iYugam Admin pass, as from a tab opened in iYugam Admin;
+// callWithPass sends a chosen one (or none) instead.
 async function call(method: string, route: string, token?: string, body?: unknown): Promise<Reply> {
+  return callWithPass(method, route, token, body, token?.startsWith('test-admin:') ? adminPassFor() : null);
+}
+
+async function callWithPass(method: string, route: string, token: string | undefined, body: unknown, pass: string | null): Promise<Reply> {
   const res = await fetch(API + route, {
     method,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json' },
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(pass ? { 'x-iyugam-admin-pass': pass } : {}),
+      'Content-Type': 'application/json',
+    },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const type = res.headers.get('content-type') ?? '';
@@ -831,6 +853,11 @@ async function adminChecks(t: {
       && (await call('GET', '/admin/me', 'test-officer:officer-1')).status === 401);
   let r = await call('GET', '/admin/me', ADMIN);
   check('a ProMic admin is let in', r.status === 200 && r.data.email === 'alice@example.com', r.data);
+  // Only from a tab opened in iYugam Admin: no pass, or one that is not right, is refused.
+  const badPasses = [null, 'not-a-pass', adminPassFor({ aud: 'promic' }), adminPassFor({ expiresIn: -10 }), adminPassFor({ key: 'other' })];
+  const refusals = await Promise.all(badPasses.map((p) => callWithPass('GET', '/admin/me', ADMIN, undefined, p)));
+  check('the admin page needs an iYugam Admin pass',
+    refusals.every((x) => x.status === 403 && x.data.error === 'admin_pass_required'), refusals.map((x) => x.status));
 
   r = await call('GET', '/admin/overview', ADMIN);
   check('the dashboard counts accounts, groups and posts',

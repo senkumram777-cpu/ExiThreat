@@ -6,6 +6,7 @@
 
 import { BASE } from './api';
 import { adminToken } from './adminAuth';
+import { adminPassHeader } from './adminPass';
 
 export class AdminError extends Error {
   constructor(public status: number, message: string) {
@@ -20,14 +21,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     res = await fetch(`${BASE}/admin${path}`, {
       method,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...adminPassHeader() },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   } catch {
     throw new AdminError(0, 'The server could not be reached.');
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new AdminError(res.status, (data as { error?: string } | null)?.error ?? `Request failed (${res.status})`);
+  const problem = data as { error?: string; message?: string } | null;
+  if (!res.ok) throw new AdminError(res.status, problem?.message ?? problem?.error ?? `Request failed (${res.status})`);
   return data as T;
 }
 

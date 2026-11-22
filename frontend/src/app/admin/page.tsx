@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { ADMIN_TEST, onAdminChange, signInAdmin, signOutAdmin, type AdminUser } from '@/lib/adminAuth';
+import { adminPass, NEED_PASS } from '@/lib/adminPass';
 import { admin } from '@/lib/adminApi';
 import Dashboard from '@/components/admin/Dashboard';
 import Accounts from '@/components/admin/Accounts';
@@ -68,6 +69,12 @@ export default function AdminPage() {
     admin.me()
       .then(() => setAllowed(true))
       .catch((err: Error & { status?: number }) => {
+        // Not opened from iYugam Admin (or the pass ran out): the server says so.
+        if (err.status === 403) {
+          setError(adminPass() ? err.message : NEED_PASS);
+          void signOutAdmin();
+          return;
+        }
         if (err.status === 401) {
           setError(`${user.email || 'That account'} is not allowed to use this admin page. Sign in with the admin's Google account.`);
           void signOutAdmin();
@@ -119,6 +126,7 @@ export default function AdminPage() {
           <p className="font-mono text-sm text-gray-300">
             For ProMic&apos;s administrator only. Sign in with the admin&apos;s Google account.
           </p>
+          {!adminPass() && <p className="font-mono text-sm text-amber-300">{NEED_PASS}</p>}
           <div><Button tone="primary" onClick={signIn}>{ADMIN_TEST ? 'Sign in (local test admin)' : 'Sign in with Google'}</Button></div>
           <ErrorLine error={error} />
         </section>
