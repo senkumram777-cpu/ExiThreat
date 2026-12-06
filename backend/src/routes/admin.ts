@@ -16,6 +16,7 @@ import { indiaDay } from '../services/groupWeight';
 import { promicConfigured, promicDb } from '../services/promicService';
 import { recalculateEverything } from '../services/pushSweep';
 import { recalculateAllSpreads } from '../services/spreadService';
+import { testersCsv, testersReport } from '../services/activityLog';
 import { RULES, RuleKey, allRules, isRuleKey, ruleError, rule, setRule } from '../services/settings';
 import { ON_COMMON_PAGE } from './common';
 
@@ -139,6 +140,7 @@ const USER_FIELDS = {
   weight: true,
   suspendedAt: true,
   suspendedReason: true,
+  isTester: true,
   emailHash: true,
   phoneHash: true,
   groupMemberships: { select: { group: { select: { id: true, name: true } } } },
@@ -208,7 +210,7 @@ router.get('/users/:id', handle(async (req: AdminRequest, res: Response): Promis
       take: 100,
       select: { id: true, originalContent: true, createdAt: true, hiddenAt: true, listedAt: true, unlistedAt: true, reachedGroups: true, eligibleGroups: true },
     }),
-    prisma.userActiveDay.findMany({ where: { userId: user.id }, orderBy: { day: 'desc' }, take: 30, select: { day: true, seconds: true } }),
+    prisma.userActiveDay.findMany({ where: { userId: user.id }, orderBy: { day: 'desc' }, take: 30, select: { day: true, seconds: true, opens: true, firstAt: true, lastAt: true, client: true, appVersion: true, device: true } }),
   ]);
   const { emailHash, phoneHash, groupMemberships, proMicLink, ...rest } = user;
   res.json({
@@ -266,11 +268,60 @@ router.delete('/users/:id', handle(async (req: AdminRequest, res: Response): Pro
   }
   await prisma.$transaction([
     prisma.post.deleteMany({ where: { ocUserId: user.id } }),
+    prisma.userActiveDay.deleteMany({ where: { userId: user.id } }),
+    prisma.signInEvent.deleteMany({ where: { userId: user.id } }),
     prisma.user.delete({ where: { id: user.id } }),
   ]);
   await log(req, 'user.delete', 'user', user.id, `username ${user.username}`);
   void recalculateAllSpreads();
   res.json({ ok: true });
+}));
+
+// ── Testers (activity log for Google Play's closed test, services/activityLog.ts) ─────────
+
+const TESTER_DAYS = 14;
+
+function reportDays(req: AdminRequest): number {
+  const n = Math.floor(Number(req.query.days) || TESTER_DAYS);
+  return Math.min(60, Math.max(1, n));
+}
+
+// GET /testers?days=14&testers=1 — per account: minutes in view per day, active days, visits,
+// sign-ins, last seen, client, app version and device. testers=1: only accounts marked as testers.
+router.get('/testers', handle(async (req: AdminRequest, res: Response): Promise<void> => {
+  const report = await testersReport(reportDays(req), req.query.testers === '1');
+  res.json(report);
+}));
+
+// GET /testers.csv?days=14&testers=1 — the same report as a spreadsheet.
+router.get('/testers.csv', handle(async (req: AdminRequest, res: Response): Promise<void> => {
+  const report = await testersReport(reportDays(req), req.query.testers === '1');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="exithreat-testers-${report.days[report.days.length - 1]}.csv"`);
+  res.send(testersCsv(report));
+}));
+
+// POST /users/:id/tester {isTester} — marks an account as one of the test's testers, or not.
+router.post('/users/:id/tester', handle(async (req: AdminRequest, res: Response): Promise<void> => {
+  const isTester = req.body?.isTester === true;
+  const found = await prisma.user.updateMany({ where: { id: req.params.id }, data: { isTester } });
+  if (found.count === 0) {
+    res.status(404).json({ error: 'No such account' });
+    return;
+  }
+  await log(req, isTester ? 'user.tester' : 'user.untester', 'user', req.params.id);
+  res.json({ ok: true, isTester });
+}));
+
+// GET /users/:id/signins — the account's sign-ins of the last 60 days, newest first.
+router.get('/users/:id/signins', handle(async (req: AdminRequest, res: Response): Promise<void> => {
+  const signIns = await prisma.signInEvent.findMany({
+    where: { userId: req.params.id },
+    orderBy: { at: 'desc' },
+    take: 200,
+    select: { at: true, method: true, client: true, appVersion: true, device: true },
+  });
+  res.json({ signIns });
 }));
 
 // ── Posts and comments ──────────────────────────────────────────────────────────────────────

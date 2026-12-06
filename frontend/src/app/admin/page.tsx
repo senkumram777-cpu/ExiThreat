@@ -19,15 +19,17 @@ import Officers from '@/components/admin/Officers';
 import Settings from '@/components/admin/Settings';
 import Log from '@/components/admin/Log';
 import Reports from '@/components/admin/Reports';
+import Testers from '@/components/admin/Testers';
 import { Button, ErrorLine } from '@/components/admin/ui';
 import type { AdminNav } from '@/components/admin/nav';
 
-type Tab = 'dashboard' | 'reports' | 'accounts' | 'posts' | 'common' | 'groups' | 'officers' | 'settings' | 'log';
+type Tab = 'dashboard' | 'reports' | 'accounts' | 'testers' | 'posts' | 'common' | 'groups' | 'officers' | 'settings' | 'log';
 
 const TABS: [Tab, string][] = [
   ['dashboard', 'Dashboard'],
   ['reports', 'Reports'],
   ['accounts', 'Accounts'],
+  ['testers', 'Testers'],
   ['posts', 'Posts'],
   ['common', 'Common page'],
   ['groups', 'Groups & chat'],
@@ -161,6 +163,7 @@ export default function AdminPage() {
           {tab === 'dashboard' && <Dashboard />}
           {tab === 'reports' && <Reports nav={nav} />}
           {tab === 'accounts' && <Accounts nav={nav} selected={userId} />}
+          {tab === 'testers' && <Testers />}
           {tab === 'posts' && <Posts nav={nav} selected={postId} />}
           {tab === 'common' && <Posts nav={nav} selected={postId} commonPage />}
           {tab === 'groups' && <Groups nav={nav} selected={groupId} />}

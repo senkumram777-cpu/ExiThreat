@@ -41,6 +41,8 @@ model User {
   // When the member agreed to the terms of use (/terms): at sign-up, or later for accounts made
   // before there were terms. Until then they cannot post, comment or chat (TERMS_REQUIRED).
   termsAcceptedAt DateTime?
+  // Marked by an admin as one of the Google Play test's testers (admin → Testers filters on it).
+  isTester        Boolean   @default(false)
 
   groupMemberships GroupMember[]
   posts            Post[]        @relation("OCPosts")
@@ -253,12 +255,35 @@ model ContactVerification {
 // A day (in India) on which a user used ExiThreat while signed in. Counted for their own
 // weightage and their group's over the last 30 days; removed after 60.
 model UserActiveDay {
-  userId  String
-  day     String // YYYY-MM-DD
-  seconds Int    @default(0) // time on the site that day, from the website's heartbeat
+  userId     String
+  day        String // YYYY-MM-DD
+  seconds    Int       @default(0) // time in view that day, from the website's and the app's heartbeat
+  // Activity log (admin → Testers): visits that day (a new one after 10 minutes away), the first
+  // and last moment of use, and the latest client seen: android / web / pwa, its version and device.
+  opens      Int       @default(0)
+  firstAt    DateTime?
+  lastAt     DateTime?
+  client     String?
+  appVersion String?
+  device     String?
 
   @@id([userId, day])
   @@index([day])
+}
+
+// A sign-in (password, sign-up, password reset), kept 60 days for the activity log (admin →
+// Testers); removed with the account.
+model SignInEvent {
+  id         String   @id @default(uuid())
+  userId     String
+  at         DateTime @default(now())
+  method     String // password / signup / reset
+  client     String?
+  appVersion String?
+  device     String?
+
+  @@index([userId, at])
+  @@index([at])
 }
 
 // A group a post is in now. A post leaves a group when that group pushes it on (the row is

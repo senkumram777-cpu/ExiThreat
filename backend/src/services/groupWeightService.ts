@@ -12,6 +12,7 @@ import {
   groupWeightOf,
   indiaDay,
 } from './groupWeight';
+import { ClientInfo, pruneSignIns } from './activityLog';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Active days are kept a little longer than they are counted, then removed. */
@@ -20,14 +21,29 @@ const KEEP_DAYS = WINDOW_DAYS * 2;
 // Days already written in this process, so that each request does not write again.
 const noted = new Set<string>();
 
-/** Adds time on the site to today's record (from the website's heartbeat). Never throws. */
-export async function addTimeToday(userId: string, seconds: number): Promise<void> {
-  const day = indiaDay(new Date());
+/** A heartbeat after this long without one starts a new visit (activity log, admin → Testers). */
+const NEW_VISIT_MS = 10 * 60 * 1000;
+
+/**
+ * Adds time in view to today's record (from the website's and the app's heartbeat), with the
+ * client it came from. Counts a visit when the last one was more than 10 minutes ago. Never throws.
+ */
+export async function addTimeToday(userId: string, seconds: number, info: ClientInfo = {}): Promise<void> {
+  const now = new Date();
+  const day = indiaDay(now);
   try {
+    const row = await prisma.userActiveDay.findUnique({ where: { userId_day: { userId, day } }, select: { lastAt: true } });
+    const newVisit = !row?.lastAt || now.getTime() - row.lastAt.getTime() > NEW_VISIT_MS;
+    const seen = {
+      lastAt: now,
+      ...(info.client ? { client: info.client } : {}),
+      ...(info.appVersion ? { appVersion: info.appVersion } : {}),
+      ...(info.device ? { device: info.device } : {}),
+    };
     await prisma.userActiveDay.upsert({
       where: { userId_day: { userId, day } },
-      create: { userId, day, seconds },
-      update: { seconds: { increment: seconds } },
+      create: { userId, day, seconds, opens: 1, firstAt: now, ...seen },
+      update: { seconds: { increment: seconds }, ...(newVisit ? { opens: { increment: 1 } } : {}), ...seen },
     });
     noted.add(`${userId}|${day}`);
   } catch (err) {
@@ -43,7 +59,7 @@ export async function noteActiveDay(userId: string): Promise<void> {
   try {
     await prisma.userActiveDay.upsert({
       where: { userId_day: { userId, day } },
-      create: { userId, day },
+      create: { userId, day, firstAt: new Date() },
       update: {},
     });
     if (noted.size > 50_000) noted.clear();
@@ -170,6 +186,7 @@ export async function recalculateAllGroupWeights(): Promise<void> {
     await prisma.userActiveDay.deleteMany({
       where: { day: { lt: indiaDay(new Date(Date.now() - KEEP_DAYS * DAY_MS)) } },
     });
+    await pruneSignIns();
     const groups = await prisma.group.findMany({ select: { id: true } });
     for (const g of groups) await recalculateGroupWeight(g.id);
   } catch (err) {

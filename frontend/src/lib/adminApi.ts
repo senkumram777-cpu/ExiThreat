@@ -196,6 +196,50 @@ const q = (params: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : '';
 };
 
+/** One account in admin → Testers (backend services/activityLog.ts). */
+export interface TesterRow {
+  id: string;
+  username: string;
+  pseudonym: string | null;
+  isTester: boolean;
+  createdAt: string;
+  /** Seconds in view per day, in the order of `days`; null on a day without any use. */
+  perDay: (number | null)[];
+  activeDays: number;
+  totalSeconds: number;
+  opens: number;
+  signIns: number;
+  lastSeenAt: string | null;
+  client: string | null;
+  appVersion: string | null;
+  device: string | null;
+}
+
+export interface SignInRow {
+  at: string;
+  method: string;
+  client: string | null;
+  appVersion: string | null;
+  device: string | null;
+}
+
+/** Downloads the testers report as a CSV file (it needs the admin's headers, so not a plain link). */
+async function downloadTestersCsv(days: number, testersOnly: boolean): Promise<void> {
+  const token = await adminToken();
+  if (!token) throw new AdminError(401, 'Sign in again.');
+  const res = await fetch(`${BASE}/admin/testers.csv${q({ days, testers: testersOnly ? 1 : undefined })}`, {
+    headers: { Authorization: `Bearer ${token}`, ...adminPassHeader() },
+  });
+  if (!res.ok) throw new AdminError(res.status, `Download failed (${res.status})`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'exithreat-testers.csv';
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const admin = {
   me: () => call<{ uid: string; email: string }>('GET', '/me'),
   overview: () => call<Overview>('GET', '/overview'),
@@ -207,6 +251,12 @@ export const admin = {
   restore: (id: string) => call('POST', `/users/${id}/restore`),
   signOutUser: (id: string) => call('POST', `/users/${id}/signout`),
   deleteUser: (id: string) => call('DELETE', `/users/${id}`),
+
+  testers: (days: number, testersOnly: boolean) =>
+    call<{ days: string[]; rows: TesterRow[] }>('GET', `/testers${q({ days, testers: testersOnly ? 1 : undefined })}`),
+  testersCsv: downloadTestersCsv,
+  setTester: (id: string, isTester: boolean) => call<{ ok: boolean; isTester: boolean }>('POST', `/users/${id}/tester`, { isTester }),
+  signIns: (id: string) => call<{ signIns: SignInRow[] }>('GET', `/users/${id}/signins`),
 
   posts: (query: string, filter: string, offset: number) =>
     call<{ total: number; offset: number; posts: AdminPost[] }>('GET', `/posts${q({ q: query, filter, offset })}`),

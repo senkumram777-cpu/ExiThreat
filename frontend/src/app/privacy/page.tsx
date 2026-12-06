@@ -4,7 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = { title: 'Privacy Policy · ExiThreat' };
 
 const CONTACT = 'senkumram777@gmail.com';
-const UPDATED = '4 November 2026';
+const UPDATED = '6 December 2026';
 
 // The ExiThreat website and Android app share this policy (Play Store listing → Privacy policy).
 // Keep it in step with what the backend stores: backend/prisma/schema.prisma.
@@ -54,6 +54,13 @@ export default function PrivacyPage() {
             <b>How you use ExiThreat:</b> the days you use it, the time spent on it, and which disclosures you
             have read, used to work out your own and your group&apos;s weightage. Days of use are kept for 60
             days.
+          </li>
+          <li>
+            <b>Activity log:</b> for each day you use ExiThreat, how long it was open and in view, how many times
+            you opened it, and whether you used the website or the Android app, with the app&apos;s version and
+            your phone&apos;s model; and when you sign in, sign up or reset your password. Only the admin sees
+            it, to check that ExiThreat works and how it is used (for example during app testing). It is kept
+            for 60 days, then deleted automatically, and is deleted at once if you delete your account.
           </li>
           <li>
             <b>ProMic backups</b>, only if you link a ProMic account: the server then fetches your own ProMic

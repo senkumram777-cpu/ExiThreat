@@ -9,6 +9,8 @@ const LABELS: Record<string, string> = {
   'user.restore': 'restored an account',
   'user.signout': 'signed an account out everywhere',
   'user.delete': 'deleted an account',
+  'user.tester': 'marked an account as a tester',
+  'user.untester': 'unmarked an account as a tester',
   'post.hide': 'hid a post',
   'post.unhide': 'unhid a post',
   'post.unlist': 'took a post off the common page',

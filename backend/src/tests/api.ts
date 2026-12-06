@@ -17,6 +17,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { PrismaClient } from '@prisma/client';
 import { openContact } from '../services/contactSeal';
+import { indiaDay } from '../services/groupWeight';
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -197,6 +198,105 @@ async function register(username: string): Promise<TestUser> {
   return (await registerWith(username, email, phone)).data;
 }
 
+/** A request with extra headers (the Android app's X-Client / X-App-Version / X-Device). */
+async function callWithHeaders(method: string, route: string, token: string | undefined, body: unknown, headers: Record<string, string>): Promise<Reply> {
+  const res = await fetch(API + route, {
+    method,
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json', ...headers },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const type = res.headers.get('content-type') ?? '';
+  if (type.includes('json')) return { status: res.status, json: true, data: await res.json() };
+  return { status: res.status, json: false, data: Buffer.from(await res.arrayBuffer()) };
+}
+
+// The activity log behind admin → Testers (services/activityLog.ts).
+async function activityChecks(): Promise<void> {
+  const ADMIN = 'test-admin:alice';
+  const APP = { 'X-Client': 'android', 'X-App-Version': '2.5', 'X-Device': 'OPPO CPH1955' };
+  const { email, phone } = newContact();
+  const tracy = (await registerWith('tracy', email, phone)).data as TestUser;
+  const today = indiaDay(new Date());
+  const day = () => prisma.userActiveDay.findUniqueOrThrow({ where: { userId_day: { userId: tracy.userId, day: today } } });
+
+  let events = await prisma.signInEvent.findMany({ where: { userId: tracy.userId } });
+  check('a sign-up is recorded, from the website', events.length === 1 && events[0].method === 'signup' && events[0].client === 'web', events);
+  let r = await callWithHeaders('POST', '/auth/login', undefined, { identifier: 'tracy', password: PASSWORD }, APP);
+  events = await prisma.signInEvent.findMany({ where: { userId: tracy.userId }, orderBy: { at: 'desc' } });
+  check('a sign-in from the app is recorded with its version and device',
+    r.status === 200 && events.length === 2 && events[0].method === 'password' && events[0].client === 'android'
+      && events[0].appVersion === '2.5' && events[0].device === 'OPPO CPH1955', events);
+  await callWithHeaders('POST', '/auth/login', undefined, { identifier: 'tracy', password: PASSWORD }, { 'User-Agent': 'okhttp/4.12.0' });
+  events = await prisma.signInEvent.findMany({ where: { userId: tracy.userId }, orderBy: { at: 'desc' } });
+  check('the app before 2.5 (no headers) is still told apart by its HTTP client', events[0].client === 'android' && events[0].appVersion === null, events[0]);
+  await callWithHeaders('POST', '/auth/login', undefined, { identifier: 'tracy', password: 'wrong-password-1' }, APP);
+  check('a failed sign-in is not recorded', (await prisma.signInEvent.count({ where: { userId: tracy.userId } })) === 3);
+
+  r = await callWithHeaders('POST', '/auth/heartbeat', tracy.token, { seconds: 60 }, APP);
+  let d = await day();
+  check('a heartbeat adds time and starts a visit, with the client',
+    r.status === 200 && d.seconds === 60 && d.opens === 1 && d.client === 'android' && d.appVersion === '2.5'
+      && d.device === 'OPPO CPH1955' && d.firstAt !== null && d.lastAt !== null, d);
+  await callWithHeaders('POST', '/auth/heartbeat', tracy.token, { seconds: 60 }, APP);
+  d = await day();
+  check('the next beat a minute later is the same visit', d.seconds === 120 && d.opens === 1, d);
+  await prisma.userActiveDay.update({ where: { userId_day: { userId: tracy.userId, day: today } }, data: { lastAt: new Date(Date.now() - 11 * 60 * 1000) } });
+  await callWithHeaders('POST', '/auth/heartbeat', tracy.token, { seconds: 500 }, { 'X-Client': 'web' });
+  d = await day();
+  check('after more than 10 minutes away it is a new visit, and a beat counts 2 minutes at most',
+    d.seconds === 240 && d.opens === 2 && d.client === 'web' && d.appVersion === '2.5', d);
+  check('an unknown X-Client is not trusted',
+    (await callWithHeaders('POST', '/auth/heartbeat', tracy.token, { seconds: 1 }, { 'X-Client': 'hacker' })).status === 200
+      && (await day()).client === 'web');
+
+  // ── admin → Testers ──
+  check('members cannot see the report', (await call('GET', '/admin/testers', tracy.token)).status === 401);
+  r = await call('GET', '/admin/testers', ADMIN);
+  let row = r.data.rows?.find((x: { id: string }) => x.id === tracy.userId);
+  check('the report covers the last 14 days, ending today, and lists tracy',
+    r.status === 200 && r.data.days.length === 14 && r.data.days[13] === today && !!row, r.data.days);
+  check('her row adds up',
+    row?.activeDays === 1 && row?.totalSeconds === 241 && row?.opens === 2 && row?.signIns === 3 && row?.perDay[13] === 241
+      && row?.perDay[0] === null && row?.client === 'web' && row?.isTester === false && !!row?.lastSeenAt, row);
+  check('only testers: nobody is marked yet',
+    (await call('GET', '/admin/testers?testers=1', ADMIN)).data.rows.every((x: { isTester: boolean }) => x.isTester));
+  check('marking her as a tester is logged',
+    (await call('POST', `/admin/users/${tracy.userId}/tester`, ADMIN, { isTester: true })).data.isTester === true
+      && (await prisma.adminAction.count({ where: { action: 'user.tester', targetId: tracy.userId } })) === 1);
+  r = await call('GET', '/admin/testers?testers=1', ADMIN);
+  check('only testers: just her', r.data.rows.length === 1 && r.data.rows[0].id === tracy.userId, r.data.rows);
+  const quiet = await register('quietone');
+  await call('POST', `/admin/users/${quiet.userId}/tester`, ADMIN, { isTester: true });
+  await prisma.userActiveDay.deleteMany({ where: { userId: quiet.userId } });
+  row = (await call('GET', '/admin/testers?testers=1', ADMIN)).data.rows.find((x: { id: string }) => x.id === quiet.userId);
+  check('a tester who has not used it shows, with empty days', row?.activeDays === 0 && row?.perDay.every((x: unknown) => x === null), row);
+  r = await call('GET', '/admin/testers.csv?testers=1', ADMIN);
+  const csv = r.json ? '' : (r.data as Buffer).toString('utf8');
+  check('the CSV has the same rows, minutes per day',
+    r.status === 200 && csv.startsWith('username,pseudonym,tester,') && csv.includes(`min_${today}`)
+      && /\ntracy,[^\n]*,yes,[^\n]*,1,4,2,3,/.test(csv), csv.slice(0, 400));
+  r = await call('GET', `/admin/users/${tracy.userId}/signins`, ADMIN);
+  check('her sign-ins, newest first', r.status === 200 && r.data.signIns.length === 3 && r.data.signIns[2].method === 'signup', r.data);
+  check('the account page shows visits and the client per day',
+    (await call('GET', `/admin/users/${tracy.userId}`, ADMIN)).data.activeDays[0]?.opens === 2);
+
+  // ── kept 60 days, and gone with the account ──
+  const old = new Date(Date.now() - 61 * 24 * 60 * 60 * 1000);
+  await prisma.signInEvent.create({ data: { userId: tracy.userId, method: 'password', at: old } });
+  await prisma.userActiveDay.create({ data: { userId: tracy.userId, day: indiaDay(old), seconds: 30 } });
+  await call('POST', '/admin/recalculate', ADMIN);
+  check('the hourly sweep removes sign-ins and days older than 60 days, and keeps the rest',
+    (await prisma.signInEvent.count({ where: { userId: tracy.userId } })) === 3
+      && (await prisma.userActiveDay.count({ where: { userId: tracy.userId } })) === 1);
+  check('deleting the account removes its activity log',
+    (await call('POST', '/auth/delete', tracy.token, { password: PASSWORD })).status === 200
+      && (await prisma.signInEvent.count({ where: { userId: tracy.userId } })) === 0
+      && (await prisma.userActiveDay.count({ where: { userId: tracy.userId } })) === 0);
+  check('so does the admin deleting one',
+    (await call('DELETE', `/admin/users/${quiet.userId}`, ADMIN)).status === 200
+      && (await prisma.signInEvent.count({ where: { userId: quiet.userId } })) === 0);
+}
+
 async function accountChecks(): Promise<void> {
   // ── sign-up needs a confirmed email address and mobile number ──
   check('sign-up without them is refused',
@@ -325,6 +425,7 @@ async function accountChecks(): Promise<void> {
 async function run(): Promise<void> {
   check('health answers, database included', (await call('GET', '/health')).status === 200);
   await accountChecks();
+  await activityChecks();
 
   // ── groups are assigned ──
   const users: TestUser[] = [];

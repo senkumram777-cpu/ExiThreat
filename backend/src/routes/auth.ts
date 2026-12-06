@@ -9,6 +9,7 @@ import { handle } from '../middleware/handle';
 import { ensureGroup } from '../services/groupService';
 import { randomPseudonym } from '../services/pseudonym';
 import { addTimeToday, noteActiveDay } from '../services/groupWeightService';
+import { clientInfo, recordSignIn } from '../services/activityLog';
 import { recalculateMemberWeight } from '../services/memberWeightService';
 import { recalculateAllSpreads } from '../services/spreadService';
 import { LIMITS, USERNAME_PATTERN, passwordProblem } from '../services/validation';
@@ -214,6 +215,7 @@ router.post('/register', registerLimit, handle(async (req: Request, res: Respons
     const user = await createWithPseudonym({ username, passwordHash, emailHash, phoneHash, phoneSealed });
     await consumeProofs(emailVerificationId, phoneVerificationId);
     await ensureGroup(user.id);
+    await recordSignIn(user.id, 'signup', req);
     res.status(201).json(session(user));
   });
 }));
@@ -267,6 +269,7 @@ router.post('/login', loginAddressLimit, loginLimit, handle(async (req: Request,
   if (phone) await prisma.user.update({ where: { id: user.id }, data: { phoneSealed: sealContact(phone) } });
   // Accounts from before groups were assigned get theirs here.
   await ensureGroup(user.id);
+  await recordSignIn(user.id, 'password', req);
   res.json(session(user));
 }));
 
@@ -294,12 +297,13 @@ router.post('/terms', requireSignedIn, handle(async (req: AuthRequest, res: Resp
   res.json({ ok: true });
 }));
 
-// POST /api/auth/heartbeat — the website, while it is open and in view, reports the time since
-// its last report (it sends one a minute; more than two minutes at once is not believed).
+// POST /api/auth/heartbeat — the website or the Android app, while it is open and in view,
+// reports the time since its last report (one a minute; more than two minutes at once is not
+// believed). Its X-Client / X-App-Version / X-Device headers go to the activity log.
 router.post('/heartbeat', requireSignedIn, handle(async (req: AuthRequest, res: Response): Promise<void> => {
   const raw = Number((req.body as { seconds?: unknown } | undefined)?.seconds);
   const seconds = Math.min(120, Math.max(0, Math.floor(Number.isFinite(raw) ? raw : 0)));
-  if (seconds > 0) await addTimeToday(req.userId!, seconds);
+  if (seconds > 0) await addTimeToday(req.userId!, seconds, clientInfo(req));
   res.json({ ok: true });
 }));
 
@@ -372,6 +376,7 @@ router.post('/reset', loginAddressLimit, handle(async (req: Request, res: Respon
     await consumeProofs(verificationId);
     // The new token is issued in the next second, so that it is not cut off with the old ones.
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, from.getTime() - Date.now())));
+    await recordSignIn(updated.id, 'reset', req);
     res.json(session(updated));
   });
 }));
@@ -418,6 +423,7 @@ router.post('/delete', requireSignedIn, loginLimit, handle(async (req: AuthReque
   await prisma.$transaction([
     prisma.post.deleteMany({ where: { ocUserId: userId } }),
     prisma.userActiveDay.deleteMany({ where: { userId } }),
+    prisma.signInEvent.deleteMany({ where: { userId } }),
     prisma.user.delete({ where: { id: userId } }),
   ]);
   void recalculateAllSpreads();

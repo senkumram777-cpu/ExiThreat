@@ -355,22 +355,37 @@ export interface PaperStrip {
   scale: number;
 }
 
+/**
+ * Where a request comes from, for the activity log (admin → Testers): the website in a browser
+ * tab, or installed to the home screen (pwa). The Android app sends 'android' itself.
+ */
+function clientName(): string {
+  if (typeof window === 'undefined') return 'web';
+  const installed = window.matchMedia?.('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return installed ? 'pwa' : 'web';
+}
+
 async function req<T>(
   method: string,
   path: string,
   body?: unknown,
   binary = false,
+  keepalive = false,
 ): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(!binary ? { 'Content-Type': 'application/json' } : {}),
+    'X-Client': clientName(),
   };
 
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    // A report sent as the page is hidden or closed still arrives.
+    ...(keepalive ? { keepalive: true } : {}),
   });
 
   if (binary && res.ok) return res.blob() as unknown as T;
@@ -443,8 +458,11 @@ export const auth = {
   login: (identifier: string, password: string) =>
     req<AuthResponse>('POST', '/auth/login', { identifier, password }),
   me: () => req<Me>('GET', '/auth/me'),
-  /** Time on the site since the last report, for the member's weightage. */
-  heartbeat: (seconds: number) => req<{ ok: boolean }>('POST', '/auth/heartbeat', { seconds }),
+  /**
+   * Time on the site since the last report, for the member's weightage and the activity log.
+   * `leaving`: sent as the page is hidden, so it must survive the page closing.
+   */
+  heartbeat: (seconds: number, leaving = false) => req<{ ok: boolean }>('POST', '/auth/heartbeat', { seconds }, false, leaving),
   /** The member's own weightage, worked out now. */
   myWeight: () => req<MyWeight>('GET', '/auth/weight'),
   /** For an older account: adds the email and/or mobile number it lacks. */
