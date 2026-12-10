@@ -4,7 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = { title: 'Privacy Policy · ExiThreat' };
 
 const CONTACT = 'senkumram777@gmail.com';
-const UPDATED = '6 December 2026';
+const UPDATED = '10 December 2026';
 
 // The ExiThreat website and Android app share this policy (Play Store listing → Privacy policy).
 // Keep it in step with what the backend stores: backend/prisma/schema.prisma.
@@ -112,6 +112,15 @@ export default function PrivacyPage() {
             straight after the number is confirmed.
           </li>
           <li>Gmail sends email confirmation codes.</li>
+          <li>
+            Google AdSense shows ads on the website&apos;s home, privacy and terms pages only: never next to
+            disclosures, in groups or chat, on account or sign-in pages, and not in the Android app. Google
+            chooses the ads and, with its partners, uses cookies to show them, which can include ads based on your
+            visits to other websites. We give Google nothing about you; see{' '}
+            <a href="https://policies.google.com/technologies/partner-sites" className="text-accent-teal">how Google
+            uses data from partner sites</a>. You can turn off personalised ads in{' '}
+            <a href="https://adssettings.google.com" className="text-accent-teal">Google&apos;s Ad Settings</a>.
+          </li>
         </ul>
         <p className="mt-2">We do not sell or share your data with anyone else.</p>
       </Section>
