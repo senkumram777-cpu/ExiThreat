@@ -6,9 +6,19 @@ import ActivityHeartbeat from '@/components/ActivityHeartbeat';
 import { ReportBlockDialog } from '@/components/ReportBlock';
 import AutoAds from '@/components/AutoAds';
 
+const DESCRIPTION = 'Spotlight the abusers behind any threat to you, wherever it happened: at work, on the street, at home or by an official. Disclose under a pseudonym; random groups of members vote your story onward.';
+
 export const metadata: Metadata = {
-  title: 'ExiThreat',
-  description: 'Spotlight the abusers behind any threat to you, wherever it happened',
+  metadataBase: new URL('https://exithreat.iyugam.com'),
+  title: { default: 'ExiThreat', template: '%s · ExiThreat' },
+  description: DESCRIPTION,
+  applicationName: 'ExiThreat',
+  // Search engines and link previews (WhatsApp, LinkedIn, X). Each public page sets its own canonical.
+  openGraph: {
+    type: 'website', siteName: 'ExiThreat', title: 'ExiThreat: spotlight the abusers behind any threat', description: DESCRIPTION,
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'ExiThreat' }],
+  },
+  twitter: { card: 'summary_large_image', title: 'ExiThreat: spotlight the abusers behind any threat', description: DESCRIPTION, images: ['/og.png'] },
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-export const metadata: Metadata = { title: 'Privacy Policy · ExiThreat' };
+export const metadata: Metadata = { title: { absolute: 'Privacy Policy · ExiThreat' }, description: 'How ExiThreat collects, uses, protects and deletes your information on the website and the Android app.', alternates: { canonical: '/privacy' } };
 
 const CONTACT = 'senkumram777@gmail.com';
 const UPDATED = '10 December 2026';

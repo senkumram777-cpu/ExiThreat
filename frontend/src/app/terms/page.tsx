@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import AgreeToTerms from '@/components/AgreeToTerms';
 
-export const metadata: Metadata = { title: 'Terms of Use · ExiThreat' };
+export const metadata: Metadata = { title: { absolute: 'Terms of Use · ExiThreat' }, description: 'The terms for using the ExiThreat website and Android app.', alternates: { canonical: '/terms' } };
 
 const CONTACT = 'senkumram777@gmail.com';
 const UPDATED = '4 November 2026';
