@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import HomePage from '@/components/HomePage';
+import HomeAbout from '@/components/HomeAbout';
 
 export const metadata: Metadata = {
   title: { absolute: 'ExiThreat: report abuse and threats without being named' },
@@ -21,6 +22,7 @@ export default function Page() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(LD) }} />
       <HomePage />
+      <HomeAbout />
     </>
   );
 }
